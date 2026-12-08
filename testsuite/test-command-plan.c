@@ -20,6 +20,10 @@
 
 #include "config.h"
 
+#include <unistd.h>
+
+#include <glib/gstdio.h>
+
 #include "ptyxis-command-plan-private.h"
 
 gint64
@@ -34,7 +38,7 @@ test_actions (void)
   g_autoptr(GVariantDict) options = g_variant_dict_new (NULL);
   g_autoptr(PtyxisCommandPlan) plan = NULL;
 
-  plan = _ptyxis_command_plan_new (options, "/tmp", NULL);
+  plan = _ptyxis_command_plan_new (options, g_get_home_dir (), NULL);
   g_assert_nonnull (plan);
   g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_ACTIVATE);
 
@@ -62,6 +66,63 @@ test_actions (void)
   g_clear_pointer (&plan, _ptyxis_command_plan_free);
   plan = _ptyxis_command_plan_new (options, "/tmp", NULL);
   g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_PREFERENCES);
+}
+
+static void
+test_caller_cwd (void)
+{
+  g_autoptr(GVariantDict) options = g_variant_dict_new (NULL);
+  g_autoptr(PtyxisCommandPlan) plan = NULL;
+  g_autoptr(GError) error = NULL;
+  g_autofree char *tmpdir = NULL;
+  g_autofree char *home_link = NULL;
+  g_autofree char *expected = NULL;
+
+  /* No caller directory, just activate */
+  plan = _ptyxis_command_plan_new (options, NULL, NULL);
+  g_assert_nonnull (plan);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_ACTIVATE);
+
+  /* Spawned from $HOME (such as from an app launcher), just activate */
+  g_clear_pointer (&plan, _ptyxis_command_plan_free);
+  plan = _ptyxis_command_plan_new (options, g_get_home_dir (), NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_ACTIVATE);
+
+  /* A missing directory is not something we can open, just activate */
+  g_clear_pointer (&plan, _ptyxis_command_plan_free);
+  plan = _ptyxis_command_plan_new (options, "/this/directory/does/not/exist", NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_ACTIVATE);
+
+  /* Spawned from another directory with no arguments (such as Dolphin's
+   * "Open Terminal Here"), open a new window in that directory.
+   */
+  tmpdir = g_dir_make_tmp ("ptyxis-test-XXXXXX", &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (tmpdir);
+
+  g_clear_pointer (&plan, _ptyxis_command_plan_free);
+  plan = _ptyxis_command_plan_new (options, tmpdir, NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_WINDOW);
+  expected = g_filename_to_uri (tmpdir, NULL, NULL);
+  g_assert_cmpstr (_ptyxis_command_plan_get_cwd_uri (plan), ==, expected);
+
+  /* A symlink to $HOME (such as /home -> /var/home) is still $HOME */
+  home_link = g_build_filename (tmpdir, "home", NULL);
+  if (symlink (g_get_home_dir (), home_link) == 0)
+    {
+      g_clear_pointer (&plan, _ptyxis_command_plan_free);
+      plan = _ptyxis_command_plan_new (options, home_link, NULL);
+      g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_ACTIVATE);
+      g_unlink (home_link);
+    }
+
+  /* Commands still get a command window */
+  g_variant_dict_insert (options, "execute", "s", "true");
+  g_clear_pointer (&plan, _ptyxis_command_plan_free);
+  plan = _ptyxis_command_plan_new (options, tmpdir, NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_COMMAND_WINDOW);
+
+  g_rmdir (tmpdir);
 }
 
 static void
@@ -166,6 +227,7 @@ main (int   argc,
   g_test_init (&argc, &argv, NULL);
 
   g_test_add_func ("/command-plan/actions", test_actions);
+  g_test_add_func ("/command-plan/caller-cwd", test_caller_cwd);
   g_test_add_func ("/command-plan/command", test_command);
   g_test_add_func ("/command-plan/absolute-directory", test_absolute_directory);
   g_test_add_func ("/command-plan/conflicts", test_conflicts);

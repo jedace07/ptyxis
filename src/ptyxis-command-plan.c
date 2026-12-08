@@ -21,6 +21,7 @@
 #include "config.h"
 
 #include <glib/gi18n.h>
+#include <glib/gstdio.h>
 
 #include "ptyxis-application-private.h"
 #include "ptyxis-command-plan-private.h"
@@ -75,6 +76,49 @@ resolve_directory (const char *directory,
     }
 
   return g_file_get_uri (file);
+}
+
+/* Returns TRUE if @caller_cwd is a directory the caller deliberately chose
+ * and we should open a new window there, even though no options were
+ * provided.
+ *
+ * Some launchers (such as KDE's KTerminalLauncherJob used by Dolphin's
+ * "Open Terminal Here") run the Exec= line of our .desktop file with no
+ * arguments and only communicate the desired directory by way of the
+ * working directory of the spawned process. Without this, we would simply
+ * present an existing window (or a new one in $HOME) and the requested
+ * directory would be lost.
+ *
+ * However, a launcher that spawns us from $HOME (such as an application
+ * menu not using D-Bus activation) should continue to just activate the
+ * application. Compare by inode so that symlinked homes (such as /home
+ * pointing to /var/home on image based systems) are treated as equal.
+ */
+static gboolean
+is_meaningful_caller_cwd (const char *caller_cwd)
+{
+  const char *home;
+  GStatBuf cwd_st;
+  GStatBuf home_st;
+
+  if (ptyxis_str_empty0 (caller_cwd))
+    return FALSE;
+
+  if (!(home = g_get_home_dir ()))
+    return TRUE;
+
+  if (g_strcmp0 (caller_cwd, home) == 0)
+    return FALSE;
+
+  if (g_stat (caller_cwd, &cwd_st) != 0)
+    return FALSE;
+
+  if (g_stat (home, &home_st) == 0 &&
+      cwd_st.st_dev == home_st.st_dev &&
+      cwd_st.st_ino == home_st.st_ino)
+    return FALSE;
+
+  return TRUE;
 }
 
 PtyxisCommandPlan *
@@ -161,7 +205,8 @@ _ptyxis_command_plan_new (GVariantDict  *options,
   else if (new_window ||
            (!has_command &&
             (self->explicit_directory ||
-             self->explicit_title)))
+             self->explicit_title ||
+             is_meaningful_caller_cwd (caller_cwd))))
     self->action = PTYXIS_COMMAND_ACTION_WINDOW;
   else if (has_command)
     self->action = PTYXIS_COMMAND_ACTION_COMMAND_WINDOW;
