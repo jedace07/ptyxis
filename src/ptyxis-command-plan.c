@@ -277,6 +277,24 @@ _ptyxis_command_plan_uses_restored_window (PtyxisCommandPlan *self,
          self->argv == NULL;
 }
 
+/* When a window was implied (such as by --working-directory, --title, or
+ * the caller's working directory) rather than explicitly requested with
+ * --new-window, and we just restored the previous session, add a new tab
+ * to the restored window rather than opening a second window alongside it.
+ */
+gboolean
+_ptyxis_command_plan_adds_restored_tab (PtyxisCommandPlan *self,
+                                        gboolean           did_restore,
+                                        gboolean           has_window)
+{
+  g_return_val_if_fail (self != NULL, FALSE);
+
+  return self->action == PTYXIS_COMMAND_ACTION_WINDOW &&
+         !self->requested_window &&
+         did_restore &&
+         has_window;
+}
+
 static void
 add_terminal (PtyxisCommandPlan *self,
               PtyxisApplication *application,
@@ -384,7 +402,8 @@ _ptyxis_command_plan_execute (PtyxisCommandPlan *self,
           return;
         }
 
-      window = NULL;
+      if (!_ptyxis_command_plan_adds_restored_tab (self, did_restore, window != NULL))
+        window = NULL;
     }
 
   if (window == NULL)

@@ -220,6 +220,41 @@ test_restored_window (void)
   g_assert_false (_ptyxis_command_plan_uses_restored_window (plan, TRUE, TRUE));
 }
 
+static void
+test_restored_tab (void)
+{
+  g_autoptr(GVariantDict) options = g_variant_dict_new (NULL);
+  g_autoptr(PtyxisCommandPlan) plan = NULL;
+
+  /* An implied window adds a tab to the restored session window */
+  g_variant_dict_insert_value (options,
+                               "working-directory",
+                               g_variant_new_bytestring ("/tmp"));
+  plan = _ptyxis_command_plan_new (options, "/tmp", NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_WINDOW);
+  g_assert_true (_ptyxis_command_plan_adds_restored_tab (plan, TRUE, TRUE));
+  g_assert_false (_ptyxis_command_plan_adds_restored_tab (plan, FALSE, TRUE));
+  g_assert_false (_ptyxis_command_plan_adds_restored_tab (plan, TRUE, FALSE));
+
+  /* As does the caller's working directory with no options */
+  g_clear_pointer (&options, g_variant_dict_unref);
+  options = g_variant_dict_new (NULL);
+  g_clear_pointer (&plan, _ptyxis_command_plan_free);
+  plan = _ptyxis_command_plan_new (options, "/tmp", NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_WINDOW);
+  g_assert_true (_ptyxis_command_plan_adds_restored_tab (plan, TRUE, TRUE));
+
+  /* But --new-window always gets its own window */
+  g_variant_dict_insert (options, "new-window", "b", TRUE);
+  g_variant_dict_insert_value (options,
+                               "working-directory",
+                               g_variant_new_bytestring ("/tmp"));
+  g_clear_pointer (&plan, _ptyxis_command_plan_free);
+  plan = _ptyxis_command_plan_new (options, "/tmp", NULL);
+  g_assert_cmpint (_ptyxis_command_plan_get_action (plan), ==, PTYXIS_COMMAND_ACTION_WINDOW);
+  g_assert_false (_ptyxis_command_plan_adds_restored_tab (plan, TRUE, TRUE));
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -232,6 +267,7 @@ main (int   argc,
   g_test_add_func ("/command-plan/absolute-directory", test_absolute_directory);
   g_test_add_func ("/command-plan/conflicts", test_conflicts);
   g_test_add_func ("/command-plan/restored-window", test_restored_window);
+  g_test_add_func ("/command-plan/restored-tab", test_restored_tab);
 
   return g_test_run ();
 }

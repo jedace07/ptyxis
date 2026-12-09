@@ -47,6 +47,9 @@ const char * const  *_ptyxis_command_plan_get_argv             (PtyxisCommandPla
 gboolean             _ptyxis_command_plan_uses_restored_window (PtyxisCommandPlan  *self,
                                                                 gboolean            did_restore,
                                                                 gboolean            has_window);
+gboolean             _ptyxis_command_plan_adds_restored_tab    (PtyxisCommandPlan  *self,
+                                                                gboolean            did_restore,
+                                                                gboolean            has_window);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (PtyxisCommandPlan, _ptyxis_command_plan_free)
 
